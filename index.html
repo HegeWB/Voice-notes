@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Voice Notes">
+<meta name="theme-color" content="#0d0d0f">
+<link rel="manifest" href="manifest.json">
+<title>Voice Notes</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0d0d0f; --surface: #17171a; --surface2: #1f1f24; --border: #2a2a32;
+    --accent: #c8f060; --accent-dim: rgba(200,240,96,0.12); --accent-dim2: rgba(200,240,96,0.06);
+    --text: #e8e8e4; --text-muted: #7a7a82; --text-dim: #4a4a54;
+    --red: #ff5f5f; --blue: #7eb8f7; --blue-dim: rgba(126,184,247,0.12); --radius: 12px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: 'DM Mono', monospace; min-height: 100vh; display: flex; flex-direction: column; -webkit-tap-highlight-color: transparent; }
+
+  /* ── Header ── */
+  header { padding: 18px 24px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  header h1 { font-family: 'Playfair Display', serif; font-size: 22px; font-weight: 600; color: var(--accent); letter-spacing: -0.5px; }
+  .hsub { font-size: 10px; color: var(--text-muted); letter-spacing: 0.08em; text-transform: uppercase; }
+
+  #onenote-btn {
+    margin-left: auto; display: flex; align-items: center; gap: 7px;
+    font-size: 10px; letter-spacing: 0.07em; text-transform: uppercase;
+    padding: 5px 12px; border-radius: 20px; border: 1px solid var(--border);
+    color: var(--text-dim); cursor: pointer; transition: all 0.2s;
+    background: transparent; font-family: 'DM Mono', monospace;
+  }
+  #onenote-btn:hover { border-color: var(--blue); color: var(--blue); }
+  #onenote-btn.connected { border-color: rgba(126,184,247,0.4); color: var(--blue); background: var(--blue-dim); }
+  #onenote-btn.syncing { border-color: rgba(200,240,96,0.4); color: var(--accent); }
+  .sdot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+  #onenote-btn.syncing .sdot { animation: blink 0.8s ease-in-out infinite; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
+
+  /* ── Layout ── */
+  main { display: flex; flex: 1; overflow: hidden; height: calc(100vh - 62px); }
+
+  /* ── Left panel ── */
+  #left { width: 300px; min-width: 240px; border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 16px 14px; gap: 14px; overflow-y: auto; }
+  .plabel { font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-dim); }
+
+  /* Record button */
+  #rec-btn {
+    width: 128px; height: 128px; border-radius: 50%; border: 2px solid var(--border);
+    background: var(--surface); cursor: pointer; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 6px; transition: all 0.25s; align-self: center;
+    user-select: none; -webkit-user-select: none;
+  }
+  #rec-btn:hover, #rec-btn:active { border-color: var(--accent); background: var(--accent-dim2); }
+  #rec-btn.rec { border-color: var(--red); background: rgba(255,95,95,0.08); animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{box-shadow:0 0 0 0 rgba(255,95,95,0.25)} 50%{box-shadow:0 0 0 16px rgba(255,95,95,0)} }
+  .mic { font-size: 34px; line-height: 1; filter: grayscale(1) brightness(0.45); transition: filter 0.25s; }
+  #rec-btn:hover .mic, #rec-btn:active .mic { filter: none; }
+  #rec-btn.rec .mic { filter: hue-rotate(150deg) saturate(2); }
+  .blabel { font-size: 9px; letter-spacing: 0.13em; text-transform: uppercase; color: var(--text-dim); transition: color 0.25s; }
+  #rec-btn:hover .blabel, #rec-btn:active .blabel { color: var(--accent); }
+  #rec-btn.rec .blabel { color: var(--red); }
+
+  #timer { text-align: center; font-size: 22px; letter-spacing: 0.12em; color: var(--text-dim); font-variant-numeric: tabular-nums; min-height: 28px; transition: color 0.3s; }
+  #timer.act { color: var(--red); }
+
+  #waveform { display: flex; align-items: center; justify-content: center; gap: 3px; height: 30px; }
+  .bar { width: 3px; background: var(--border); border-radius: 2px; height: 5px; transition: height 0.08s ease, background 0.3s; }
+  .bar.act { background: var(--accent); }
+
+  #status { font-size: 10px; color: var(--text-muted); text-align: center; min-height: 15px; letter-spacing: 0.04em; line-height: 1.5; }
+  #status.proc { color: var(--accent); }
+  #status.err { color: var(--red); }
+  #status.ok { color: #7fda9f; }
+
+  .divider { border: none; border-top: 1px solid var(--border); }
+
+  /* API key input */
+  #api-section { display: flex; flex-direction: column; gap: 7px; }
+  .api-row { display: flex; gap: 6px; }
+  #api-input {
+    flex: 1; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    color: var(--text); font-family: 'DM Mono', monospace; font-size: 10px;
+    padding: 7px 10px; outline: none; transition: border-color 0.2s; letter-spacing: 0.02em;
+  }
+  #api-input:focus { border-color: var(--accent); }
+  #api-input::placeholder { color: var(--text-dim); }
+  .small-btn {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    color: var(--text-muted); cursor: pointer; font-family: 'DM Mono', monospace;
+    font-size: 9px; letter-spacing: 0.08em; padding: 7px 10px; text-transform: uppercase;
+    transition: all 0.2s; white-space: nowrap;
+  }
+  .small-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .small-btn.saved { border-color: rgba(127,218,159,0.4); color: #7fda9f; }
+
+  /* Type area */
+  #type-area { display: flex; flex-direction: column; gap: 7px; }
+  #manual {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    color: var(--text); font-family: 'DM Mono', monospace; font-size: 12px; line-height: 1.6;
+    padding: 9px 11px; resize: none; height: 68px; outline: none; transition: border-color 0.2s;
+  }
+  #manual:focus { border-color: var(--accent); }
+  #manual::placeholder { color: var(--text-dim); }
+  .save-btn {
+    background: var(--accent-dim); border: 1px solid rgba(200,240,96,0.3); border-radius: 8px;
+    color: var(--accent); cursor: pointer; font-family: 'DM Mono', monospace; font-size: 10px;
+    letter-spacing: 0.08em; padding: 7px; text-transform: uppercase; transition: all 0.2s;
+  }
+  .save-btn:hover { background: rgba(200,240,96,0.2); }
+
+  /* OneNote config */
+  #on-config { display: flex; flex-direction: column; gap: 7px; }
+  #section-name {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    color: var(--text); font-family: 'DM Mono', monospace; font-size: 11px;
+    padding: 7px 10px; outline: none; transition: border-color 0.2s;
+  }
+  #section-name:focus { border-color: var(--blue); }
+  .hint { font-size: 9px; color: var(--text-dim); line-height: 1.5; letter-spacing: 0.02em; }
+
+  /* ── Right panel ── */
+  #right { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  #searchbar { padding: 11px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 9px; }
+  #searchbar span { font-size: 13px; color: var(--text-dim); }
+  #searchin { background: none; border: none; color: var(--text); font-family: 'DM Mono', monospace; font-size: 12px; outline: none; flex: 1; }
+  #searchin::placeholder { color: var(--text-dim); }
+  #cnt { font-size: 10px; color: var(--text-dim); white-space: nowrap; }
+
+  #list { flex: 1; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
+  #list::-webkit-scrollbar { width: 3px; }
+  #list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; cursor: pointer; transition: all 0.2s; animation: si 0.2s ease; }
+  @keyframes si { from{opacity:0;transform:translateY(-5px)} to{opacity:1;transform:translateY(0)} }
+  .card:hover { border-color: rgba(200,240,96,0.3); background: var(--accent-dim2); }
+  .card.open { border-color: rgba(200,240,96,0.4); background: var(--accent-dim2); }
+  .cmeta { display: flex; align-items: center; gap: 7px; margin-bottom: 7px; flex-wrap: wrap; }
+  .src { font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; padding: 2px 6px; border-radius: 4px; font-weight: 500; }
+  .src.voice { background: rgba(200,240,96,0.12); color: var(--accent); }
+  .src.text { background: var(--blue-dim); color: var(--blue); }
+  .ctime { font-size: 10px; color: var(--text-dim); margin-left: auto; }
+  .sbadge { font-size: 9px; padding: 1px 6px; border-radius: 4px; letter-spacing: 0.05em; }
+  .sbadge.yes { color: var(--blue); background: var(--blue-dim); }
+  .sbadge.no { color: var(--text-dim); border: 1px solid var(--border); }
+  .cprev { font-size: 12px; line-height: 1.6; color: var(--text-muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .card.open .cprev { -webkit-line-clamp: unset; color: var(--text); }
+  .cfull { display: none; margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--border); font-size: 12px; line-height: 1.7; color: var(--text); white-space: pre-wrap; word-break: break-word; }
+  .card.open .cfull { display: block; }
+  .cacts { display: none; margin-top: 9px; gap: 6px; flex-wrap: wrap; }
+  .card.open .cacts { display: flex; }
+  .abt { background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; color: var(--text-muted); cursor: pointer; font-family: 'DM Mono', monospace; font-size: 9px; letter-spacing: 0.09em; padding: 5px 9px; text-transform: uppercase; transition: all 0.2s; }
+  .abt:hover { border-color: var(--accent); color: var(--accent); }
+  .abt.on:hover { border-color: var(--blue); color: var(--blue); }
+  .abt.del:hover { border-color: var(--red); color: var(--red); }
+
+  .empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--text-dim); text-align: center; padding: 40px; }
+  .empty .ico { font-size: 40px; opacity: 0.22; }
+  .empty p { font-size: 11px; line-height: 1.7; letter-spacing: 0.04em; }
+
+  /* ── Overlay ── */
+  .ov { position: fixed; inset: 0; background: rgba(13,13,15,0.82); display: flex; align-items: center; justify-content: center; z-index: 100; backdrop-filter: blur(4px); opacity: 0; pointer-events: none; transition: opacity 0.3s; }
+  .ov.show { opacity: 1; pointer-events: all; }
+  .ovbox { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 26px 34px; text-align: center; display: flex; flex-direction: column; gap: 12px; align-items: center; min-width: 200px; }
+  .spin { width: 30px; height: 30px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: sp 0.75s linear infinite; }
+  @keyframes sp { to{transform:rotate(360deg)} }
+  .ovbox p { font-size: 11px; color: var(--text-muted); letter-spacing: 0.05em; }
+
+  /* ── Mobile ── */
+  @media(max-width:600px) {
+    main { flex-direction: column; height: auto; overflow: auto; }
+    #left { width: 100%; border-right: none; border-bottom: 1px solid var(--border); min-width: unset; }
+    #right { min-height: 60vh; }
+    header h1 { font-size: 19px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Voice Notes</h1>
+  <span class="hsub">— speak &amp; sync</span>
+  <button id="onenote-btn" onclick="connectOneNote()">
+    <span class="sdot"></span>
+    <span id="onlabel">Connect OneNote</span>
+  </button>
+</header>
+
+<main>
+  <div id="left">
+
+    <!-- Recorder -->
+    <div style="display:flex;flex-direction:column;align-items:center;gap:11px">
+      <button id="rec-btn" onclick="toggleRec()">
+        <span class="mic">🎙️</span>
+        <span class="blabel" id="blabel">Tap to record</span>
+      </button>
+      <div id="timer">00:00</div>
+      <div id="waveform"></div>
+      <div id="status">Ready</div>
+    </div>
+
+    <hr class="divider">
+
+    <!-- API Key -->
+    <div id="api-section">
+      <div class="plabel">Anthropic API key</div>
+      <div class="api-row">
+        <input id="api-input" type="password" placeholder="sk-ant-…" autocomplete="off">
+        <button class="small-btn" id="save-key-btn" onclick="saveApiKey()">Save</button>
+      </div>
+      <div class="hint">Stored only in your browser. Get your key at console.anthropic.com</div>
+    </div>
+
+    <hr class="divider">
+
+    <!-- Type -->
+    <div id="type-area">
+      <div class="plabel">Type a note</div>
+      <textarea id="manual" placeholder="Write here… (Ctrl+Enter to save)"></textarea>
+      <button class="save-btn" onclick="saveTyped()">Save Note</button>
+    </div>
+
+    <hr class="divider">
+
+    <!-- OneNote config -->
+    <div id="on-config">
+      <div class="plabel">OneNote section</div>
+      <input id="section-name" type="text" value="Voice Notes" placeholder="Section name">
+      <div class="hint">Notes sync to your default OneNote notebook under this section. Created automatically if it doesn't exist.</div>
+    </div>
+
+  </div>
+
+  <div id="right">
+    <div id="searchbar">
+      <span>⌕</span>
+      <input id="searchin" type="text" placeholder="Search notes…" oninput="render()">
+      <span id="cnt">0 notes</span>
+    </div>
+    <div id="list"></div>
+  </div>
+</main>
+
+<div class="ov" id="ov">
+  <div class="ovbox">
+    <div class="spin"></div>
+    <p id="ovmsg">Processing…</p>
+  </div>
+</div>
+
+<script>
+// ── State ──────────────────────────────────────────────────────────────────────
+const KEY = 'vnotes_v3';
+const APIKEY_STORE = 'vn_apikey';
+let notes = JSON.parse(localStorage.getItem(KEY) || '[]');
+let apiKey = localStorage.getItem(APIKEY_STORE) || '';
+let mr = null, chunks = [], recording = false, timer = null, secs = 0, analyser = null, raf = null;
+let onConnected = false;
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+if (apiKey) {
+  document.getElementById('api-input').value = apiKey;
+  document.getElementById('save-key-btn').textContent = 'Saved';
+  document.getElementById('save-key-btn').classList.add('saved');
+}
+
+// Waveform bars
+const wf = document.getElementById('waveform');
+for (let i = 0; i < 20; i++) { const b = document.createElement('div'); b.className = 'bar'; wf.appendChild(b); }
+
+// ── API Key ───────────────────────────────────────────────────────────────────
+function saveApiKey() {
+  const val = document.getElementById('api-input').value.trim();
+  if (!val) return;
+  apiKey = val;
+  localStorage.setItem(APIKEY_STORE, val);
+  const btn = document.getElementById('save-key-btn');
+  btn.textContent = 'Saved ✓'; btn.classList.add('saved');
+  setTimeout(() => { btn.textContent = 'Save'; btn.classList.remove('saved'); }, 2000);
+}
+
+// ── Claude API ────────────────────────────────────────────────────────────────
+async function claudeCall(messages, useMCP = false) {
+  if (!apiKey) throw new Error('No API key — save your Anthropic key first');
+  const body = { model: 'claude-sonnet-4-20250514', max_tokens: 1000, messages };
+  if (useMCP) body.mcp_servers = [{ type: 'url', url: 'https://microsoft365.mcp.claude.com/mcp', name: 'ms365' }];
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'anthropic-beta': 'mcp-client-2025-04-04' },
+    body: JSON.stringify(body)
+  });
+  if (!r.ok) { const err = await r.json().catch(()=>{}); throw new Error((err?.error?.message) || 'API error ' + r.status); }
+  const d = await r.json();
+  return (d.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+}
+
+async function transcribeAudio(blob) {
+  if (!apiKey) throw new Error('No API key');
+  const b64 = await toB64(blob);
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify({
+      model: 'claude-sonnet-4-20250514', max_tokens: 1000,
+      messages: [{ role: 'user', content: [
+        { type: 'document', source: { type: 'base64', media_type: blob.type || 'audio/webm', data: b64 } },
+        { type: 'text', text: 'Transcribe this audio exactly. Return only the transcription, no preamble. If unable: [Could not transcribe]' }
+      ]}]
+    })
+  });
+  const d = await r.json();
+  return (d.content || []).map(b => b.text || '').join('').trim();
+}
+
+// ── OneNote ───────────────────────────────────────────────────────────────────
+async function connectOneNote() {
+  if (!apiKey) { setStatus('Save your API key first', 'err'); return; }
+  setBtnState('syncing', 'Checking…');
+  try {
+    await claudeCall([{ role: 'user', content: 'Use the Microsoft 365 integration to list my OneNote notebooks. Return only a JSON array of names.' }], true);
+    onConnected = true;
+    setBtnState('connected', '● OneNote ready');
+    setStatus('OneNote connected ✓', 'ok');
+    setTimeout(() => setStatus('Ready', ''), 2500);
+  } catch(e) {
+    onConnected = false;
+    setBtnState('', 'OneNote – retry');
+    setStatus('Connection failed: ' + e.message, 'err');
+    setTimeout(() => setStatus('Ready', ''), 4000);
+  }
+}
+
+async function pushNote(note) {
+  const section = document.getElementById('section-name').value.trim() || 'Voice Notes';
+  const d = new Date(note.created);
+  const dateStr = d.toLocaleDateString('en-GB', { weekday:'short', day:'numeric', month:'short', year:'numeric' });
+  const timeStr = d.toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' });
+  const srcLabel = note.source === 'voice' ? '🎙 Voice' : '✍ Text';
+  const safeText = note.text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>');
+  const pageHtml = `<!DOCTYPE html><html><head><title>${dateStr} – ${timeStr}</title></head><body><p><strong>${srcLabel}</strong> &middot; ${dateStr} at ${timeStr}</p><br><p>${safeText}</p></body></html>`;
+
+  const prompt = `Use the Microsoft 365 integration to save a note to OneNote.
+
+POST to: https://graph.microsoft.com/v1.0/me/onenote/pages?sectionName=${encodeURIComponent(section)}
+Content-Type: text/html
+Body:
+${pageHtml}
+
+Respond only with JSON: {"ok":true} on success, {"ok":false,"err":"reason"} on failure.`;
+
+  setBtnState('syncing', 'Syncing…');
+  showOv('Syncing to OneNote…');
+  try {
+    const res = await claudeCall([{ role: 'user', content: prompt }], true);
+    const clean = res.replace(/```json|```/g,'').trim();
+    let ok = false;
+    try { ok = JSON.parse(clean).ok === true; } catch { ok = res.includes('"ok":true') || (res.toLowerCase().includes('success') && !res.toLowerCase().includes('error')); }
+    if (ok) {
+      note.synced = true; save(); render();
+      setBtnState('connected', '● OneNote ready');
+      setStatus('Synced to OneNote ✓', 'ok');
+      setTimeout(() => setStatus('Ready',''), 2500);
+    } else throw new Error('sync returned not ok');
+  } catch(e) {
+    setBtnState('connected', '● OneNote ready');
+    setStatus('Sync failed — saved locally', 'err');
+    setTimeout(() => setStatus('Ready',''), 3000);
+    console.error(e);
+  }
+  hideOv();
+}
+
+function setBtnState(cls, label) {
+  document.getElementById('onenote-btn').className = cls;
+  document.getElementById('onlabel').textContent = label;
+}
+
+// ── Recording ─────────────────────────────────────────────────────────────────
+async function toggleRec() { recording ? stopRec() : await startRec(); }
+
+async function startRec() {
+  if (!apiKey) { setStatus('Save your API key first', 'err'); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    analyser = ctx.createAnalyser(); analyser.fftSize = 64;
+    ctx.createMediaStreamSource(stream).connect(analyser);
+    mr = new MediaRecorder(stream); chunks = [];
+    mr.ondataavailable = e => chunks.push(e.data);
+    mr.start();
+    recording = true; secs = 0;
+    document.getElementById('rec-btn').classList.add('rec');
+    document.getElementById('blabel').textContent = 'Recording…';
+    document.getElementById('timer').classList.add('act');
+    setStatus('Recording — tap to stop', '');
+    timer = setInterval(() => {
+      secs++;
+      document.getElementById('timer').textContent = pad(Math.floor(secs/60)) + ':' + pad(secs%60);
+    }, 1000);
+    drawBars();
+  } catch(e) {
+    setStatus('Mic access denied — check browser settings', 'err');
+  }
+}
+
+function stopRec() {
+  if (!mr) return;
+  clearInterval(timer); cancelAnimationFrame(raf); recording = false;
+  document.getElementById('rec-btn').classList.remove('rec');
+  document.getElementById('blabel').textContent = 'Tap to record';
+  document.getElementById('timer').classList.remove('act');
+  resetBars();
+  mr.onstop = async () => {
+    const blob = new Blob(chunks, { type: 'audio/webm' });
+    mr.stream.getTracks().forEach(t => t.stop());
+    await processAudio(blob);
+  };
+  mr.stop();
+}
+
+async function processAudio(blob) {
+  showOv('Transcribing…'); setStatus('Processing…', 'proc');
+  try {
+    const tx = await transcribeAudio(blob);
+    const text = (!tx || tx === '[Could not transcribe]') ? '[Voice note — transcription unavailable]' : tx;
+    await addNote(text, 'voice');
+    setStatus('Saved ✓', 'ok');
+    setTimeout(() => setStatus('Ready',''), 2500);
+  } catch(e) {
+    setStatus(e.message || 'Error — try again', 'err');
+    setTimeout(() => setStatus('Ready',''), 4000);
+    console.error(e);
+  }
+  document.getElementById('timer').textContent = '00:00';
+  hideOv();
+}
+
+function drawBars() {
+  if (!analyser) return;
+  const data = new Uint8Array(analyser.frequencyBinCount);
+  const bars = document.querySelectorAll('.bar');
+  function draw() {
+    raf = requestAnimationFrame(draw);
+    analyser.getByteFrequencyData(data);
+    bars.forEach((b,i) => { const v=data[i%data.length]; b.style.height=Math.max(4,(v/255)*28)+'px'; b.classList.toggle('act',v>20); });
+  }
+  draw();
+}
+function resetBars() { document.querySelectorAll('.bar').forEach(b => { b.style.height='5px'; b.classList.remove('act'); }); }
+
+// ── Notes ─────────────────────────────────────────────────────────────────────
+async function addNote(text, source) {
+  const n = { id: Date.now(), text, source, created: new Date().toISOString(), synced: false };
+  notes.unshift(n); save(); render();
+  if (onConnected) await pushNote(n);
+}
+
+function saveTyped() {
+  const el = document.getElementById('manual');
+  const t = el.value.trim(); if (!t) return;
+  addNote(t, 'text'); el.value = '';
+}
+
+document.getElementById('manual').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) saveTyped();
+});
+
+function save() {
+  localStorage.setItem(KEY, JSON.stringify(notes));
+  document.getElementById('cnt').textContent = notes.length + ' note' + (notes.length!==1?'s':'');
+}
+
+function render() {
+  const q = document.getElementById('searchin').value.toLowerCase().trim();
+  const lst = document.getElementById('list');
+  const filtered = q ? notes.filter(n => n.text.toLowerCase().includes(q)) : notes;
+  if (!filtered.length) {
+    lst.innerHTML = `<div class="empty"><div class="ico">${q?'⌕':'🎙️'}</div><p>${q ? 'No notes match "'+esc(q)+'"' : 'No notes yet.\nTap the mic or type a note below.'}</p></div>`;
+    return;
+  }
+  lst.innerHTML = filtered.map(n => {
+    const d = new Date(n.created);
+    const sb = n.synced ? '<span class="sbadge yes">OneNote ✓</span>' : '<span class="sbadge no">local</span>';
+    const syncBtn = !n.synced ? `<button class="abt on" onclick="manualSync(${n.id},event)">→ OneNote</button>` : '';
+    return `<div class="card" id="c${n.id}" onclick="toggle(${n.id},event)">
+      <div class="cmeta">
+        <span class="src ${n.source}">${n.source==='voice'?'🎙 Voice':'✍ Text'}</span>
+        ${sb}<span class="ctime">${fmtDate(d)}</span>
+      </div>
+      <div class="cprev">${esc(n.text.substring(0,180))}</div>
+      <div class="cfull">${esc(n.text)}</div>
+      <div class="cacts">
+        <button class="abt" onclick="cp(${n.id},event)">Copy</button>
+        ${syncBtn}
+        <button class="abt del" onclick="del(${n.id},event)">Delete</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function toggle(id,e) { if(e.target.tagName==='BUTTON') return; document.getElementById('c'+id)?.classList.toggle('open'); }
+function cp(id,e) { e.stopPropagation(); const n=notes.find(n=>n.id===id); if(!n) return; navigator.clipboard.writeText(n.text).then(()=>{e.target.textContent='Copied!';setTimeout(()=>e.target.textContent='Copy',1500);}); }
+async function manualSync(id,e) { e.stopPropagation(); if(!onConnected){setStatus('Connect OneNote first','err');return;} const n=notes.find(n=>n.id===id); if(n) await pushNote(n); }
+function del(id,e) { e.stopPropagation(); if(!confirm('Delete this note?')) return; notes=notes.filter(n=>n.id!==id); save(); render(); }
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function fmtDate(d) {
+  const diff=Date.now()-d;
+  if(diff<60000) return 'Just now';
+  if(diff<3600000) return Math.floor(diff/60000)+'m ago';
+  if(diff<86400000) return Math.floor(diff/3600000)+'h ago';
+  return d.toLocaleDateString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+}
+function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function pad(n) { return String(n).padStart(2,'0'); }
+function toB64(blob) { return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(r.result.split(',')[1]); r.onerror=rej; r.readAsDataURL(blob); }); }
+function setStatus(m,c) { const el=document.getElementById('status'); el.textContent=m; el.className=c||''; }
+function showOv(m) { document.getElementById('ovmsg').textContent=m; document.getElementById('ov').classList.add('show'); }
+function hideOv() { document.getElementById('ov').classList.remove('show'); }
+
+save(); render();
+</script>
+</body>
+</html>
